@@ -1,11 +1,6 @@
-<!doctype html>
-<html lang="nl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Tel kiemplantjes automatisch op foto's van zaaibakken.">
-<style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Kiemteller</title>
+<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
@@ -117,8 +112,6 @@ details[open]{display:flex;flex-direction:column;gap:10px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
-</head>
-<body>
 <div class="wrap">
   <header>
     <div>
@@ -168,7 +161,7 @@ details[open]{display:flex;flex-direction:column;gap:10px}
           <div class="top"><label for="clus">Groepjes splitsen vanaf</label><span id="vClus"></span></div>
           <input type="range" id="clus" min="130" max="300" step="10" value="165">
         </div>
-        <p class="hint">Gemist? Gevoeligheid omhoog. Zaadjes of korrels meegeteld? Minimale grootte omhoog. Een nieuwe instelling telt opnieuw; zelf toegevoegde markeringen blijven staan.</p>
+        <p class="hint">Gemist? Gevoeligheid omhoog. Zaadjes of korrels meegeteld? Minimale grootte omhoog. Een nieuwe instelling telt alleen de huidige foto opnieuw; andere foto's houden hun eigen instelling. Zelf toegevoegde markeringen blijven staan.</p>
       </div>
       <div class="card">
         <p class="label">Telling deze foto</p>
@@ -207,7 +200,7 @@ details[open]{display:flex;flex-direction:column;gap:10px}
         <div class="fld">
           <div class="meta">
             <label class="fld"><span class="label">Temperatuursonde</span><select id="rSonde"><option value="">Geen temperatuur</option></select></label>
-            <label class="fld"><span class="label">Vanaf (zaaidatum)</span><input id="rVan" type="date"></label>
+            <label class="fld"><span class="label">Zaaidatum</span><input id="rVan" type="date"></label>
           </div>
           <p class="saved" id="rSondeInfo"></p>
         </div>
@@ -242,10 +235,13 @@ details[open]{display:flex;flex-direction:column;gap:10px}
 <script>
 (function(){
 const MAXSIDE = 1400;
+const STD_GEZAAID = 50;   // standaard aantal gezaaid per helft; per foto aan te passen
 const S = { photos: [], cur: -1 };
 const $ = id => document.getElementById(id);
 const view = $('view'), vctx = view.getContext('2d');
 const set = () => ({ sens: +$('sens').value, size: +$('size').value / 100, clus: +$('clus').value / 100, split: $('split').checked });
+// detectie-instellingen horen bij één foto (p.det); de schuiven tonen die van de huidige foto
+const schuifDet = () => ({ sens: +$('sens').value, size: +$('size').value, clus: +$('clus').value });
 
 /* ---------- beeldanalyse ---------- */
 function toCanvas(src, w0, h0){
@@ -298,7 +294,8 @@ function blobs({ m, w, h }){
 }
 
 function detect(p){
-  const st = set();
+  if (!p.det) p.det = schuifDet();
+  const st = { sens: p.det.sens, size: p.det.size / 100, clus: p.det.clus / 100 };
   const mk = maskOf(p, st.sens);
   const all = blobs(mk);
   const floor = Math.max(6, mk.w * mk.h * 0.000004);
@@ -384,7 +381,7 @@ function addPhoto(name, src, w, h, sample, when){
   const p = { id: 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
               name, title: sample ? name : name.replace(/\.[^.]+$/, ''), date: isoDay(when || Date.now()),
               cv, thumb: cv.toDataURL('image/jpeg', 0.5), small: sample ? '' : smallThumb(cv), points: [], hist: [], sample: !!sample,
-              nmTop: last.nmTop || 'Boven', nmBot: last.nmBot || 'Onder', sTop: '', sBot: '',
+              nmTop: last.nmTop || 'Boven', nmBot: last.nmBot || 'Onder', sTop: String(STD_GEZAAID), sBot: String(STD_GEZAAID), det: schuifDet(),
               autoTitle: true, inRep: !sample && repPhotos().filter(q => q.inRep).length < MAXREP };
   p.divY = findDivider(p);
   detect(p);
@@ -490,6 +487,7 @@ function renderPanel(){
   $('del').disabled = !p;
   $('botBox').style.opacity = st.split ? 1 : .4;
   if (!p) return;
+  if (p.det) ['sens', 'size', 'clus'].forEach(k => { if (document.activeElement !== $(k)) $(k).value = p.det[k]; });
   const c = countsOf(p);
   $('dCount').innerHTML = st.split ? `${c.t} + ${c.b} = <b>${c.all}</b>` : `<b>${c.all}</b> gekiemd`;
   $('cTop').textContent = c.t; $('cBot').textContent = st.split ? c.b : '–'; $('cAll').textContent = c.all;
@@ -616,12 +614,14 @@ $('del').addEventListener('click', () => {
   renderAll();
 });
 
-['sens','size','clus'].forEach(id => $(id).addEventListener('change', () => { S.photos.forEach(detect); renderAll(); persistSoon(); }));
+const detNu = () => { const p = S.photos[S.cur]; if (!p) return null; p.det = schuifDet(); detect(p); return p; };
+['sens','size','clus'].forEach(id => $(id).addEventListener('change', () => { if (detNu()){ const p = S.photos[S.cur]; p.noSave = false; } renderAll(); persistSoon(); }));
 let liveT = 0;
 ['sens','size','clus'].forEach(id => $(id).addEventListener('input', () => {
+  const p = S.photos[S.cur]; if (p) p.det = schuifDet();   // eerst vastleggen, anders springt de schuif terug
   renderAll();
   clearTimeout(liveT);
-  liveT = setTimeout(() => { const p = S.photos[S.cur]; if (p){ detect(p); renderAll(); } }, 90);
+  liveT = setTimeout(() => { if (detNu()) renderAll(); }, 90);
 }));
 $('split').addEventListener('change', () => { renderAll(); persistSoon(); });
 const field = (id, key, extra) => $(id).addEventListener('input', e => {
@@ -715,7 +715,6 @@ function renderSonde(){
   const cur = sel.value || readStore(OKEY, '');
   sel.innerHTML = '<option value="">Geen temperatuur</option>' + sondes.map(x => `<option value="${esc(x.adres)}">${esc(x.naam)}</option>`).join('');
   if (sondes.some(x => x.adres === cur)) sel.value = cur;
-  $('rVan').disabled = !sel.value;
   const x = sondes.find(q => q.adres === sel.value);
   if (!x){ el.className = 'saved'; el.textContent = sondes.length ? '' : 'Nog geen sondes. Zodra de logger zijn eerste meting stuurt, verschijnt hij hier.'; return; }
   if (!x.laatst){ el.className = 'saved'; el.textContent = 'Nog geen metingen van deze sonde.'; return; }
@@ -773,7 +772,7 @@ $('rSend').addEventListener('click', async () => {
   if (!ps.length || busy) return;
   const adres = $('rSonde').value, van = $('rVan').value;
   if (adres && !van){ el.className = 'saved err'; el.textContent = 'Vul de zaaidatum in (vanaf wanneer de temperatuur in het verslag moet).'; $('rVan').focus(); return; }
-  if (adres && van > $('rDate').value){ el.className = 'saved err'; el.textContent = 'De zaaidatum ligt na de verslagdatum.'; $('rVan').focus(); return; }
+  if (van && van > $('rDate').value){ el.className = 'saved err'; el.textContent = 'De zaaidatum ligt na de verslagdatum.'; $('rVan').focus(); return; }
   const st = set();
   const fotos = ps.map(p => { const c = countsOf(p); return {
     title: p.title.trim() || p.name, date: p.date, split: st.split,
@@ -783,7 +782,7 @@ $('rSend').addEventListener('click', async () => {
   busy = true; renderRep();
   el.className = 'saved'; el.textContent = `Verslag maken met ${ps.length} foto${ps.length > 1 ? "'s" : ''}…`;
   try {
-    const j = await gPost({ action: 'report', soort, datum: $('rDate').value, notitie: $('rNote').value.trim(), fotos, temp: adres ? { adres, van } : null });
+    const j = await gPost({ action: 'report', soort, datum: $('rDate').value, notitie: $('rNote').value.trim(), fotos, zaaidatum: van || '', temp: adres ? { adres, van } : null });
     if (van){ const z = readStore(ZKEY, {}); z[soort] = van; writeStore(ZKEY, z); }
     el.className = 'saved ok';
     el.innerHTML = `✓ Verslag “${esc(soort)}” opgeslagen. ${link(j.docUrl, 'Open verslag')} · ${link(j.sheetUrl, 'Open overzicht')}`;
@@ -800,5 +799,4 @@ addPhoto('Voorbeeldbak (gegenereerd)', sc, sc.width, sc.height, true);
 })();
 </script>
 
-</body>
-</html>
+</body></html>
